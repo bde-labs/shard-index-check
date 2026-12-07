@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Runs the tests, then the tool on this folder (it has no index), then on the made-up sample folders.
+# Offline, standard library only. The sample folders go to a temporary directory that is removed on exit.
+set -euo pipefail
+cd "$(dirname "$0")"
+export PYTHONDONTWRITEBYTECODE=1
+
+python3 -B -m unittest -q tests.test_shard_index_check
+
+set +e
+output="$(python3 -B -m shard_index_check . 2>&1)"
+code=$?
+set -e
+expected='. - no-index info: the folder has no model.safetensors.index.json; nothing checked
+folders=1 no-index=1 indexes=0 unreadable=0 shards-read=0 tensors-read=0 totals-compared=0
+result errors=0 warnings=0
+not checked: tensor values, hashes, whether a loader accepts the folder, config.json, pytorch_model.bin indexes, single-file models'
+test "$code" -eq 0
+test "$output" = "$expected"
+
+# The made-up sample folders: clean exits 0, broken exits 1.
+demo="$(mktemp -d)"
+trap 'rm -rf "$demo"' EXIT
+python3 -B samples/make_samples.py "$demo" > /dev/null
+python3 -B -m shard_index_check "$demo/clean-model" > /dev/null
+set +e
+python3 -B -m shard_index_check "$demo/broken-model" > /dev/null
+code=$?
+set -e
+test "$code" -eq 1
+echo "check: OK"
